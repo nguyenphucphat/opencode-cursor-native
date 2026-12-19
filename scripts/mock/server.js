@@ -43,7 +43,7 @@ export default {
     }
     const { loadCursorSdk, FALLBACK_MODELS } = await import(chunkURL)
     const { Agent, Cursor } = await loadCursorSdk()
-    Cursor.models.list = async () => FALLBACK_MODELS
+    Cursor.models.list = async () => FALLBACK_MODELS ?? [{ id: 'composer-2.5', displayName: 'Fixture' }]
     Agent.create = async options => agent(null, options)
     Agent.resume = async (id, options) => agent(id, options)
     await ctx.session.hook('title', event => { event.result = 'Fixture' })

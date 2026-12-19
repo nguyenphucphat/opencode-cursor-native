@@ -1,37 +1,45 @@
-# Benchmark OpenCode Cursor Native — 19/12/2026
+# OpenCode Cursor Native benchmark — December 19, 2026
 
-**Kết quả offline:** bản mới giảm số lần gọi `Agent.resume()` từ 15 xuống 1 trong 15 lượt tiếp theo. Thời gian CLI trung vị chỉ giảm 2 ms (1134 → 1132 ms). Mức chênh này nhỏ hơn nhiều so với độ dao động giữa các lần chạy. **Chưa chứng minh được tăng tốc khi gọi model thật.**
+**Offline result:** the plugin reduced `Agent.resume()` calls from 15 to 1 over 15 follow-up turns. Median CLI time changed by only 2 ms, from 1134 to 1132 ms. This difference is small compared with the observed variation. **These results do not establish a speedup with live models.**
 
-## Phạm vi đo
+The 40-turn report below describes the original 0.1.0 build with StableKernel 0.10.4 and Cursor SDK 1.6.1. The 0.1.1 npm package pins StableKernel 0.10.0 and Cursor SDK 1.0.38. Its separate offline smoke test passed all eight turns. Do not attribute the historical performance figures to the new dependency set.
 
-- macOS, Node 26.4.0, OpenCode 2.4.2, StableKernel 0.10.4, `@cursor/sdk` 1.6.1.
-- Hai tiến trình `opencode serve` riêng trên loopback. Mỗi bên có thư mục Git, config, state, cache và dữ liệu OpenCode riêng. Không nạp ModelDeck, DCP hay Oh My OpenCode Slim. Cả hai dùng cùng bản StableKernel từ ổ đĩa; wrapper baseline chỉ đổi đường dẫn nạp factory, không đổi logic của provider gốc.
-- 5 vòng, đảo thứ tự A/B sau mỗi vòng. Mỗi bên bắt đầu một session mới mỗi vòng, chạy 4 lượt tuần tự trên cùng ID: trả lời `READY`, nhớ câu trả lời, đọc `fixture.txt`, nhớ giá trị đã đọc. Mỗi lượt gọi một CLI `opencode run --server`. Hai server không khởi động lại giữa các vòng.
-- SDK được thay bằng fixture tại `models.list`, `Agent.create` và `Agent.resume`. Fixture giữ trạng thái, đọc file thực trên đĩa và phát sự kiện tool, không thêm sleep. Không đo inference, độ trễ mạng, xử lý tool thật của Cursor hoặc chi phí restore trong SDK thật. Lệnh CLI và phần chuyển đổi, lưu session của OpenCode là thật.
-- `firstTextMs`: từ lúc bắt đầu gọi CLI đến sự kiện JSON `text` đầu tiên. Không phải TTFT đo trên kết nối tới model. `totalMs`: đến khi CLI đóng. `prepareMs` chỉ có ở bản mới: từ đầu `nativeRun` đến khi dựng xong thông điệp trước `send`, chưa gồm cập nhật checkpoint cuối lượt.
+## Method
 
-## Kết quả 40 lượt
+On macOS with Node 26.4.0 and OpenCode 2.4.2, two `opencode serve` processes ran on loopback. Each had a separate Git workspace, configuration, state, cache and OpenCode data directory. Neither loaded ModelDeck, DCP or Oh My OpenCode Slim. Both used the same StableKernel installation. The baseline wrapper changed only the provider factory path.
 
-Tất cả 40 lượt đúng kết quả kỳ vọng, bao gồm 10 lượt đọc có tool hoàn tất. [Dữ liệu từng lượt](offline-results.json) chỉ chứa số đo, nhãn và trạng thái. `C` = tạo agent, `R` = khôi phục agent, `S` = gửi tin nhắn.
+Each of five rounds started a new session per implementation, alternating which implementation ran first. Four sequential CLI calls used the same session ID: respond with `READY`, recall the previous answer, read `fixture.txt`, and recall the file value. Both servers stayed running between rounds.
 
-Trung vị `totalMs` (ms), ghi theo thứ tự **StableKernel → Native**, mỗi loại 5 mẫu mỗi bên:
+The fixture replaced `models.list`, `Agent.create` and `Agent.resume`. It retained state, read a real file and emitted tool events without artificial delays. OpenCode ran its actual CLI, message conversion and session storage. The test excluded network latency, inference, live Cursor tools and real SDK restoration costs.
 
-- Lượt đầu trong session: 1137 → 1145. Chỉ vòng đầu bao gồm nạp plugin lần đầu.
-- Hỏi tiếp: 1133 → 1141.
-- Đọc file qua tool: 1135 → 1131.
-- Nhớ giá trị đã đọc: 1133 → 1132.
+- `firstTextMs`: time from CLI invocation to the first JSON `text` event, not the model's time to first token.
+- `totalMs`: time until the CLI process closed.
+- `prepareMs`: Native only, from entry into `nativeRun` to message preparation before `send`. It excludes the final checkpoint write.
 
-Gộp 15 lượt sau lượt đầu mỗi bên: `firstTextMs` trung vị 1113 → 1111; `totalMs` dao động 1122–1647 → 1127–1165. Native dùng lại trực tiếp agent 14/15 lần, khôi phục 1 lần. StableKernel khôi phục 15/15 lần. `prepareMs` của Native có trung vị 0,66 ms (0,42–1,34 ms). Đây là chi phí chuẩn bị trong fixture ngắn, không phải tổng chi phí plugin cho session dài. Không có bằng chứng ở đây rằng đổi sang Rust sẽ cải thiện thời gian phản hồi đáng kể.
+## Results
 
-## Gián đoạn và chuyển provider (chỉ mô phỏng)
+All 40 turns returned the expected answers, including 10 completed tool reads. The [per-turn data](offline-results.json) contains timings, labels and status only. `C` means create, `R` resume and `S` send.
 
-`scripts/switch.mjs` cho SDK giả trả lỗi sau khi mở tool nhưng chưa trả kết quả. Không làm cạn quota thật. Mỗi bước chạy OpenCode standalone trên cùng session. Hai endpoint đặt trên `127.0.0.1`, sử dụng bộ mã hóa OpenAI Responses và Anthropic Messages của OpenCode. Server kiểm tra nội dung JSON rồi trả về SSE giả.
+Median `totalMs` by task, **StableKernel → Native**, five samples per implementation:
 
-- **Session mới:** ghi nhận đúng 1 lần `send` trong lượt lỗi. Chuyển Cursor → OpenAI → Anthropic → Cursor thành công.
-- **Session cũ:** bắt đầu bằng StableKernel chưa sửa. Lượt lỗi ghi nhận 4 lần `send` trong 25 giây trước khi test dừng CLI. Sau khi chuyển sang plugin mới trong config riêng của fixture, vẫn dùng được ID session cũ qua cả hai provider và trở lại Cursor.
-- Trong cả hai bài, `/v1/responses` và `/v1/messages` đều chứa ghi chú lịch sử và giá trị đọc trước đó, không còn khối gọi/trả kết quả tool Cursor dưới dạng lệnh. Đây là kiểm tra payload cụ thể, không thay thế validation từ nhà cung cấp thật. Chưa xác nhận nguyên nhân của bất kỳ session thật nào.
+- First turn: 1137 → 1145 ms. Only the first round included initial plugin loading.
+- Follow-up: 1133 → 1141 ms.
+- File read: 1135 → 1131 ms.
+- Recall: 1133 → 1132 ms.
 
-## Chạy lại không dùng quota
+Across 15 follow-up turns per implementation, median `firstTextMs` was 1113 → 1111 ms. Total time ranged from 1122–1647 ms for StableKernel and 1127–1165 ms for Native. Native reused an agent directly 14 times and resumed once. StableKernel resumed on all 15 turns. Native's median preparation time was 0.66 ms (0.42–1.34 ms). This short fixture does not measure overall plugin overhead in long conversations.
+
+## Simulated interruption and provider switching
+
+The SDK fixture reported a failure after opening a tool call but before returning its result. The test used no paid quota. Each step ran OpenCode standalone with the same session ID. Two endpoints on `127.0.0.1` inspected JSON from OpenCode's OpenAI Responses and Anthropic Messages encoders and returned synthetic SSE responses.
+
+- **New session:** exactly one `send` on the failed turn. The session continued from Cursor to OpenAI, Anthropic and back to Cursor.
+- **Legacy session:** the original StableKernel provider attempted four sends before the CLI's 25-second test cutoff. After switching the fixture configuration to Native, the same session ID worked with both encoders and Cursor again.
+- Both `/v1/responses` and `/v1/messages` received history notes and the previous file value without executable Cursor tool blocks. These checks do not establish that every real provider will accept every recovered session.
+
+## Reproduce offline from a development checkout
+
+The npm runtime package excludes test scripts. In a source checkout with dependencies installed, run:
 
 ```sh
 npm test
@@ -40,6 +48,6 @@ npm run test:switch
 BENCH_ROUNDS=5 npm run bench -- --report
 ```
 
-`--report` ghi đè `offline-results.json`. Bỏ cờ đó nếu chỉ muốn xem stdout. Fixture riêng ở `.bench/` bị loại khỏi Git. Mặc định không gọi model bên ngoài. Không bật `--live` nếu muốn bảo toàn quota.
+`--report` overwrites `offline-results.json`. Omit it to print results only. Fixtures live in the ignored `.bench/` directory. The default runs use a local SDK fixture. Do not enable `--live` if you want to avoid consuming quota. To reproduce the original dependency set, point `CURSOR_NATIVE_BASE` at a trusted existing StableKernel 0.10.4 package directory with Cursor SDK 1.6.1.
 
-**Trạng thái live:** lần thử với Composer 2.5 trong môi trường tách biệt trả `Invalid User API Key`. Đã dừng và không đưa thời gian của request lỗi vào số liệu. Không có benchmark trực tiếp so với Cursor IDE.
+**Live benchmark:** an isolated Composer 2.5 request failed with `Invalid User API Key`. Testing stopped and the failed request was excluded. No direct comparison with Cursor IDE was made.

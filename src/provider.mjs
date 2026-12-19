@@ -26,8 +26,8 @@ function promptText(prompt, route) {
 async function* nativeRun(options) {
   const start = performance.now()
   const settings = options.providerOptions?.[this.provider] ?? {}
-  const { mode, modelSelection, warnings } = resolveControls(this.modelId, {
-    mode: this.config.mode, params: this.config.params, parameters: this.modelParameters(),
+  const { mode, modelSelection, warnings = [] } = resolveControls(this.modelId, {
+    mode: this.config.mode, params: this.config.params, parameters: this.modelParameters?.(),
     defaults: this.config.modelParamDefaults?.[this.modelId],
   }, settings)
   for (const warning of warnings) this.warnOnce(warning)

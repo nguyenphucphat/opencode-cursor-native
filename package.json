@@ -1,9 +1,39 @@
 {
   "name": "opencode-cursor-native",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.1",
+  "description": "OpenCode v2 plugin for reusing Cursor agents and continuing tool-heavy sessions across providers",
+  "license": "UNLICENSED",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "cursor",
+    "cursor-sdk"
+  ],
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "main": "./server.js",
+  "exports": {
+    ".": "./server.js",
+    "./server": "./server.js"
+  },
+  "files": [
+    "server.js",
+    "plugin.mjs",
+    "src/*.mjs",
+    "BENCHMARK.md",
+    "offline-results.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "3.0.19",
+    "@cursor/sdk": "1.0.38",
+    "@stablekernel/opencode-cursor": "0.10.0"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "check": "node scripts/check.mjs",

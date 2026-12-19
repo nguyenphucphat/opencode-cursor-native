@@ -31,10 +31,11 @@ async function* nativeRun(options) {
     defaults: this.config.modelParamDefaults?.[this.modelId],
   }, settings)
   for (const warning of warnings) this.warnOnce(warning)
-  const { cwd, autoReview, agents, settingSources } = this.config
+  // Leave sandbox unset by default so the SDK can apply its own policy.
+  const { cwd, sandbox, autoReview, agents, settingSources } = this.config
   const mcpServers = settings.mcpServers ?? this.config.mcpServers
   const apiKey = this.requireApiKey()
-  const config = { cwd, modelSelection, mode, sandbox: true, autoReview, agents, mcpServers, settingSources }
+  const config = { cwd, modelSelection, mode, sandbox, autoReview, agents, mcpServers, settingSources }
   const { prompt, abortSignal: signal } = options
   const acquire = resumeAgentId => acquireAgent({ ...config, apiKey, resumeAgentId })
   const send = async function* (agent, route) {

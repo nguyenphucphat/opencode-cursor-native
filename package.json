@@ -1,6 +1,6 @@
 {
   "name": "opencode-cursor-native",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "OpenCode v2 plugin for reusing Cursor agents and continuing tool-heavy sessions across providers",
   "license": "UNLICENSED",
   "keywords": [

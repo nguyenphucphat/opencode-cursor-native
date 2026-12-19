@@ -17,7 +17,7 @@ Use OpenCode v2 (tested with 2.4.2) and Node.js 22.13 or later. You need a Curso
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["opencode-cursor-native@0.1.1"]
+  "plugins": ["opencode-cursor-native@0.1.2"]
 }
 ```
 
@@ -41,7 +41,11 @@ For an older session, use `/cursor-doctor` followed by `/cursor-repair` before s
 
 ## Permissions and limitations
 
-Cursor runs its own tools outside OpenCode's permission prompts. The plugin requests SDK sandboxing, but enforcement depends on the SDK and operating system. Start in an isolated, trusted workspace. The plugin does not automatically forward every OpenCode MCP server, skill or custom tool. File attachments are represented by name, not uploaded.
+Cursor runs its own tools outside OpenCode's permission prompts. **Version 0.1.2 no longer forces local SDK sandboxing.** It leaves the choice to the SDK unless the provider explicitly sets `sandbox`. Depending on the SDK and environment, tools may run without isolation. Use a trusted, isolated workspace.
+
+If 0.1.1 reported “Local SDK sandboxing was requested”, update the pinned version and restart the OpenCode server. A sandbox required by your own settings can still fail on an unsupported host. The plugin does not edit `~/.cursor/sandbox.json` or retry with weaker permissions.
+
+The plugin does not automatically forward every OpenCode MCP server, skill or custom tool. File attachments are represented by name, not uploaded.
 
 The plugin suppresses automatic Cursor retries, including transient network failures. If a request fails, inspect the working directory and decide whether to retry. History conversion requires matching Cursor metadata or tool IDs and may not work after compaction.
 
@@ -51,4 +55,4 @@ The plugin retains up to six idle agents per process for five minutes. Reuse req
 
 After successful turns, the plugin stores the agent ID, hashes, history length and a 24-hour expiry under `$XDG_CACHE_HOME/opencode-cursor-native` or `~/.cache/opencode-cursor-native`. These checkpoints contain no raw prompts or API keys. OpenCode and the SDK maintain their own storage. When reuse is unavailable, the plugin rebuilds a text prompt from history. System instructions are sent inline, not written into the project.
 
-Version 0.1.1 pins StableKernel 0.10.0 and Cursor SDK 1.0.38. The plugin uses version-specific internal adapters. Leave `CURSOR_NATIVE_BASE` unset for normal npm use. For development and offline checks, see [BENCHMARK.md](BENCHMARK.md).
+Version 0.1.2 pins StableKernel 0.10.0 and Cursor SDK 1.0.38. The plugin uses version-specific internal adapters. Leave `CURSOR_NATIVE_BASE` unset for normal npm use. For development and offline checks, see [BENCHMARK.md](BENCHMARK.md).

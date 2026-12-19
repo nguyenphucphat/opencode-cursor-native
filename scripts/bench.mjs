@@ -7,6 +7,9 @@ import { environment } from './environment.mjs'
 
 const model = 'cursor/composer-2.5'
 const live = process.argv.includes('--live')
+const previous = process.argv.includes('--previous')
+if (previous && live) throw new Error('Version comparison is offline only')
+const labels = [previous ? 'previous' : 'baseline', 'native']
 const results = []
 const tasks = [
   ['cold', 'Do not use any tools. Reply with only the word READY.', 'READY'],
@@ -58,7 +61,7 @@ async function run(server, [task, prompt, expected]) {
   const [code] = await closed
   const totalMs = elapsed()
   let metrics
-  if (arm === 'native') {
+  if (arm !== 'baseline') {
     try {
       const entries = readFileSync(options.env.CURSOR_NATIVE_METRICS, 'utf8').trim().split('\n')
         .map(line => JSON.parse(line)).filter(entry => !entry.auxiliary)
@@ -74,7 +77,7 @@ async function run(server, [task, prompt, expected]) {
     server.counts = counts
   }
   const ok = code === 0 && !!server.session && text.trim() === expected && (task !== 'read' || tools > 0)
-    && (live || calls.includes('S')) && (arm !== 'native' || !!metrics)
+    && (live || calls.includes('S')) && (arm === 'baseline' || !!metrics)
   const result = { live, arm, task, code, ok, firstTextMs, totalMs, tools, calls, ...metrics }
   if (!ok) {
     result.reason = error.match(/unauthorized|forbidden|quota|rate limit|authentication|invalid (user )?api key|usage limit|TLS|ECONN\w+|timed? ?out|not found|not available|network|certificate|failed to connect|invalid model/i)?.[0] ?? 'unexpected response'
@@ -86,7 +89,7 @@ async function run(server, [task, prompt, expected]) {
 
 if (live && !process.env.CURSOR_API_KEY) throw new Error('Set CURSOR_API_KEY for isolated real runs')
 try {
-  const arms = await Promise.all(['baseline', 'native'].map(start))
+  const arms = await Promise.all(labels.map(start))
   const rounds = Number(process.env.BENCH_ROUNDS ?? 1)
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > 5) throw new Error('Expected 1–5 rounds')
   for (let i = 0; i < rounds; i++) {
@@ -110,14 +113,15 @@ if (!process.exitCode && process.argv.includes('--report')) {
     const a = [...values].sort((x, y) => x - y)
     return (a[Math.floor((a.length - 1) / 2)] + a[Math.floor(a.length / 2)]) / 2
   }
-  for (const arm of ['baseline', 'native']) {
+  for (const arm of labels) {
     const warm = results.filter(row => row.arm === arm && row.task !== 'cold')
     console.log({
       arm, n: warm.length, medianTotal: median(warm.map(r => r.totalMs)),
       medianFirstText: median(warm.map(r => r.firstTextMs)),
-      medianPrepare: arm === 'native' ? median(warm.map(r => r.prepareMs)) : undefined,
+      medianPrepare: arm !== 'baseline' ? median(warm.map(r => r.prepareMs)) : undefined,
       resumes: live ? undefined : warm.filter(r => r.calls.includes('R')).length,
     })
   }
-  writeFileSync(live ? 'live-results.json' : 'offline-results.json', JSON.stringify(results, null, 2) + '\n')
+  const report = previous ? 'version-results.json' : live ? 'live-results.json' : 'offline-results.json'
+  writeFileSync(report, JSON.stringify(results, null, 2) + '\n')
 }

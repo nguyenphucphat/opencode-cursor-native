@@ -17,7 +17,7 @@ Use OpenCode v2 (tested with 2.4.2) and Node.js 22.13 or later. You need a Curso
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["opencode-cursor-native@0.1.3"]
+  "plugins": ["opencode-cursor-native@0.1.4"]
 }
 ```
 
@@ -31,6 +31,10 @@ To uninstall, remove the entry and restart OpenCode. To roll back, restore the c
 Wait for the previous turn to stop. Check files and other side effects before repeating any write. Select OpenAI, Anthropic or another provider **in the same session** and send the next message. The plugin converts identifiable Cursor tool calls and results into historical notes for the outgoing request. It does not rewrite the original messages, replay a write, or automatically switch to another paid provider.
 
 **Data sharing:** notes may include truncated tool arguments and output. Only switch providers if the destination is allowed to receive that information.
+
+Version 0.1.4 identifies the originating provider by session and assistant message ID. Calls are paired with matching results only within the same assistant turn, including its immediately following tool messages. Another provider reusing a tool ID in a later turn cannot complete an interrupted Cursor action. A legacy ID alone is used only when the original message ID is absent and there is no known collision.
+
+Run `/cursor-errors history` to inspect failed cards, or `/cursor-errors this` to check the current session's journal. A `HISTORY` entry flags an incomplete or ambiguous pairing. The plugin leaves unidentified tools intact rather than guessing. If compaction removed the original message and all identifying information, the plugin cannot reconstruct it.
 
 For an older session, use `/cursor-doctor` followed by `/cursor-repair` before switching. These commands do not call a model. They use non-resuming synthetic messages, so some interfaces may show a notice in the inbox until the next turn.
 
@@ -71,7 +75,7 @@ If 0.1.1 reported “Local SDK sandboxing was requested”, update the pinned ve
 
 The plugin does not automatically forward every OpenCode MCP server, skill or custom tool. File attachments are represented by name, not uploaded.
 
-The plugin suppresses automatic Cursor retries, including transient network failures. If a request fails, inspect the working directory and decide whether to retry. History conversion requires matching Cursor metadata or tool IDs and may not work after compaction.
+The plugin suppresses automatic Cursor retries, including transient network failures. If a request fails, inspect the working directory and decide whether to retry.
 
 ## Agent lifetime and storage
 
@@ -79,4 +83,6 @@ The plugin retains up to six idle agents per process for five minutes. Reuse req
 
 After successful turns, the plugin stores the agent ID, hashes, history length and a 24-hour expiry under `$XDG_CACHE_HOME/opencode-cursor-native` or `~/.cache/opencode-cursor-native`. These checkpoints contain no raw prompts or API keys. OpenCode and the SDK maintain their own storage. When reuse is unavailable, the plugin rebuilds a text prompt from history. System instructions are sent inline, not written into the project.
 
-Version 0.1.3 pins StableKernel 0.10.0 and Cursor SDK 1.0.38. The plugin uses version-specific internal adapters. Leave `CURSOR_NATIVE_BASE` unset for normal npm use. For development and offline checks, see [BENCHMARK.md](BENCHMARK.md).
+Ordinary Cursor turns skip the tool ownership index. On a provider switch, the plugin keeps up to 2,048 recent tool-message origins per session in memory for up to eight sessions. On compaction it can write one `.origins` file per session in the same cache directory. That snapshot contains only an expiry and hashes of Cursor assistant message IDs. It expires after seven days and is removed when next read after expiry. No extra service, database or per-tool disk write is required.
+
+Version 0.1.4 pins StableKernel 0.10.0 and Cursor SDK 1.0.38. The plugin uses version-specific internal adapters. Leave `CURSOR_NATIVE_BASE` unset for normal npm use. For development and offline checks, see [BENCHMARK.md](BENCHMARK.md).

@@ -1,6 +1,41 @@
 # OpenCode Cursor Native benchmark — December 19, 2026
 
-**Offline result:** the plugin reduced `Agent.resume()` calls from 15 to 1 over 15 follow-up turns. Median CLI time changed by only 2 ms, from 1134 to 1132 ms. This difference is small compared with the observed variation. **These results do not establish a speedup with live models.**
+## 0.1.4 vs 0.1.3
+
+**The plugin prepared follow-up requests about 28% faster. Overall CLI latency was essentially unchanged.** No live model was called. These measurements do not establish a speedup in model inference or network latency.
+
+On macOS arm64, OpenCode 2.4.2 ran two persistent servers using the same installed StableKernel 0.10.0 and Cursor SDK 1.0.38, offline fixture, and four tasks described below. Five alternating rounds produced 40 successful turns. In [version-results.json](version-results.json), `previous` is 0.1.3 (commit `7d291f9`) and `native` is 0.1.4. Both reused their agent in all 15 follow-ups.
+
+Medians for the 15 follow-ups per version, 0.1.3 → 0.1.4:
+
+- Provider preparation: 0.585 → 0.423 ms. This measures plugin work before sending to the SDK, not time to first token.
+- First CLI text: 1,114 → 1,118 ms.
+- CLI completion: 1,136 → 1,139 ms. Observed ranges were 1,126–1,287 and 1,125–1,165 ms respectively. The 3 ms difference is within run-to-run variability.
+
+### Isolated component timings
+
+`npm run bench:local` alternates the two implementations on Node 26.4.0. It does not invoke the CLI. Each pool processes one initial request and 300 warm requests with a growing prompt (600 characters of assistant text plus a short user message per turn), a no-op sender and actual local checkpoint files. The current version caches the checkpoint metadata, unlinks the checkpoint before sending, and extends the validated prefix hash instead of hashing the full prompt twice.
+
+- Pool preparation median: 2.243 → 0.145 ms; p95: 3.520 → 0.297 ms.
+- Pool including checkpoint persistence median: 2.752 → 0.447 ms; p95: 4.111 → 0.734 ms.
+- Repeated switch projection of 500 unchanged tool pairs, 200 measured samples after 20 warmups: 0.145 → 0.119 ms median; p95: 0.282 → 0.173 ms. Context lookups were in-memory, not database queries. Including warmups, the original requested context 220 times and the new index once. A new tool-bearing message can require a fresh lookup.
+
+These are separate workloads. Do not add the component times to the CLI results. Filesystem performance, runtime and history size affect them substantially.
+
+To reproduce with the pinned dependencies already installed:
+
+```sh
+git worktree add --detach .bench/previous-013 7d291f9
+BENCH_ROUNDS=5 npm run bench -- --previous --report
+npm run bench:local
+git worktree remove .bench/previous-013
+```
+
+`npm run test:compact` drives the OpenCode compaction endpoint with a mock model, verifying that a normal tool turn creates no ownership file and compaction saves only a hashed message ID and expiry. Unit tests separately simulate metadata and tool ID loss, same-ID collisions across providers, missing and expired snapshots, and checkpoint compatibility.
+
+## Historical comparison with StableKernel
+
+The original plugin reduced `Agent.resume()` calls from 15 to 1 over 15 follow-up turns. Median CLI time changed by only 2 ms, from 1134 to 1132 ms.
 
 The 40-turn report below describes the original 0.1.0 build with StableKernel 0.10.4 and Cursor SDK 1.6.1. The 0.1.1 npm package pins StableKernel 0.10.0 and Cursor SDK 1.0.38. Its separate offline smoke test passed all eight turns. Do not attribute the historical performance figures to the new dependency set.
 
@@ -49,6 +84,7 @@ The npm runtime package excludes test scripts. In a source checkout with depende
 npm test
 npm run check
 npm run test:doctor
+npm run test:compact
 npm run test:switch
 BENCH_ROUNDS=5 npm run bench -- --report
 ```

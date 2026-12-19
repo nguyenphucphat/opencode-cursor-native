@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AgentPool, sessionKey } from '../src/pool.mjs'
+import { AgentPool, digest, sessionKey } from '../src/pool.mjs'
 
 const first = [{ role: 'user', content: 'private prompt' }]
 const second = [...first, { role: 'assistant', content: 'ok' }, { role: 'user', content: 'next' }]
@@ -47,6 +47,28 @@ test('restart resumes a matching conversation', async t => {
   await turn(first)
   pool.dispose()
   assert.deepEqual(await turn(second), ['resume'])
+})
+
+test('warm hash remains compatible with full JSON checkpoints, including unicode and tool turns', async t => {
+  const { pool, turn } = await fixture(t)
+  await turn(first)
+  const prompt = [...first]
+  for (let i = 0; i < 8; i++) {
+    prompt.push({ role: 'assistant', content: [{ type: 'text', text: 'đã xong 🔧' }] },
+      { role: 'tool', content: [{ id: `tool${i}`, result: ['a', '"', { ok: true }] }] },
+      { role: 'user', content: `tiếp ${i}` })
+    if (i === 4) pool.dispose()
+    assert.deepEqual(await turn(prompt), [i === 4 ? 'resume' : 'warm'])
+    const record = JSON.parse(await readFile(pool.file(key), 'utf8'))
+    assert.equal(record.prefix, digest(prompt))
+  }
+})
+
+test('deleted disk checkpoint cannot be revived by a warm handle', async t => {
+  const { pool, turn } = await fixture(t)
+  await turn(first)
+  await rm(pool.file(key))
+  assert.deepEqual(await turn(second), ['cold'])
 })
 
 test('changed history, model, or additional foreign turns force replay', async t => {

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -10,6 +10,20 @@ export function digest(value) {
 const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache')
 export const directory = join(cache, 'opencode-cursor-native')
 export const sessionKey = (cwd, id) => digest([cwd, id])
+
+// Validate the entire old prefix, then extend the same hash with the new
+// messages instead of serializing and hashing the whole history twice.
+function continuationHash(saved, scope, prompt) {
+  if (!saved || saved.scope !== scope || saved.expires <= Date.now() ||
+      !Number.isSafeInteger(saved.length) || saved.length < 1 || prompt.length - saved.length < 2 ||
+      prompt.at(-1)?.role !== 'user') return
+  for (let i = saved.length; i < prompt.length - 1; i++) {
+    if (prompt[i].role !== 'assistant' && prompt[i].role !== 'tool') return
+  }
+  const hash = createHash('sha256').update(JSON.stringify(prompt.slice(0, saved.length)).slice(0, -1))
+  if (hash.copy().update(']').digest('hex') !== saved.prefix) return
+  return hash
+}
 
 // A checkpoint is a hint, not the source of truth. Never persist API keys or prompts.
 export class AgentPool {
@@ -52,7 +66,17 @@ export class AgentPool {
   async reset(key) {
     if (this.#busy.has(key)) throw new Error('Cursor is running. Interrupt it first.')
     this.#evict(key)
-    await rm(this.file(key), { force: true })
+    await this.#invalidate(key)
+  }
+
+  async #invalidate(key) {
+    try {
+      await unlink(this.file(key))
+      return true
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+      return false
+    }
   }
 
   dispose() {
@@ -66,13 +90,9 @@ export class AgentPool {
     let handle
     try {
       signal?.throwIfAborted()
-      const saved = await this.#read(key)
-      const tail = prompt.slice(saved?.length ?? 0)
-      const continuation = saved?.scope === scope && tail.at(-1)?.role === 'user'
-        && tail.length >= 2 && tail.slice(0, -1).every(m => ['assistant', 'tool'].includes(m.role))
-        && digest(prompt.slice(0, saved.length)) === saved.prefix
+      const saved = this.#live.get(key)?.record ?? await this.#read(key)
       // Invalidate before sending; a crash/abort must not resume an uncertain run.
-      if (saved) await rm(this.file(key), { force: true })
+      const continuation = saved && await this.#invalidate(key) && continuationHash(saved, scope, prompt)
       // Expiry or LRU eviction may have run while the filesystem was busy.
       const item = this.#live.get(key)
       let route
@@ -89,14 +109,17 @@ export class AgentPool {
       signal?.throwIfAborted()
       yield* send(handle.agent, route)
       signal?.throwIfAborted()
+      const prefix = continuation
+        ? continuation.update(',').update(JSON.stringify(prompt.slice(saved.length)).slice(1)).digest('hex')
+        : digest(prompt)
       const record = {
-        scope, prefix: digest(prompt), length: prompt.length,
+        scope, prefix, length: prompt.length,
         agentId: handle.agent.agentId, expires: Date.now() + 86_400_000,
       }
       const file = this.file(key)
       const tmp = `${file}.${randomUUID()}`
       try {
-        await mkdir(this.dir, { recursive: true, mode: 0o700 })
+        if (!saved) await mkdir(this.dir, { recursive: true, mode: 0o700 })
         await writeFile(tmp, JSON.stringify(record), { mode: 0o600, flag: 'wx' })
         await rename(tmp, file)
       } catch {
@@ -106,7 +129,7 @@ export class AgentPool {
       while (this.#live.size >= this.limit) this.#evict(this.#live.keys().next().value)
       const timer = setTimeout(() => this.#evict(key), this.ttl)
       timer.unref?.()
-      this.#live.set(key, { handle, timer })
+      this.#live.set(key, { handle, timer, record })
       handle = undefined
     } finally {
       this.#busy.delete(key)

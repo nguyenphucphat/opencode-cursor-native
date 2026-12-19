@@ -1,5 +1,6 @@
 import { register } from './src/register.mjs'
 import { cursorHistory, portable } from './src/history.mjs'
+import { Origins } from './src/origins.mjs'
 import { pool, sessionKey } from './src/pool.mjs'
 import { bootstrap } from './src/runtime.mjs'
 import { doctor } from './src/doctor.mjs'
@@ -16,27 +17,28 @@ export default {
       })
     const key = id => sessionKey(cwd, id)
     const read = async sessionID => cursorHistory(await ctx.session.context({ sessionID }))
-    const repairs = new Map()
+    const origins = new Origins()
     const hooks = []
     for (const kind of ['context', 'compaction', 'generate', 'title']) {
       hooks.push(await ctx.session.hook(kind, async event => {
         const { sessionID, messages, model } = event
-        if (model.providerID === 'cursor') {
-          if (kind !== 'context') event.options.ephemeral = true
-          return
-        }
+        const cursor = model.providerID === 'cursor'
+        if (cursor && kind !== 'context') event.options.ephemeral = true
+        if (cursor && kind !== 'compaction') return
         try {
-          if (kind === 'context') {
-            const id = key(sessionID)
-            if (await pool.status(id) !== 'cold') await pool.reset(id)
-          }
-          if (!messages.some(m => ['assistant', 'tool'].includes(m.role) &&
-            m.content.some(p => p.type === 'tool-call' || p.type === 'tool-result'))) return
-          const ids = repairs.get(sessionID) ?? (await read(sessionID)).ids
-          event.messages = portable(messages, ids)
-          if (kind === 'context') repairs.delete(sessionID)
+          const id = key(sessionID)
+          const [history] = await Promise.all([
+            origins.lookup(id, messages, () => read(sessionID)),
+            kind === 'context' && pool.reset(id),
+          ])
+          if (!history) return
+          if (kind === 'compaction' && history.origins) await origins.snapshot(id, history.origins)
+          if (cursor) return
+          event.messages = portable(messages, history, () =>
+            recordError({ cwd, sessionID, phase: 'switch', code: 'HISTORY' }))
         } catch (error) {
           recordError({ cwd, sessionID, phase: 'switch', error })
+          if (cursor) return // optional snapshot failure must not block compaction
           throw error
         }
       }))
@@ -48,7 +50,6 @@ export default {
       status: ['Show Cursor runtime state', async id => `Cursor runtime: ${await pool.status(key(id))}`],
       reset: ['Forget the Cursor checkpoint without deleting OpenCode history', async id => {
         await pool.reset(key(id))
-        repairs.delete(id)
         return 'Cursor checkpoint cleared. OpenCode history retained.'
       }],
       doctor: ['Check native helpers and session health offline', id => doctor(ctx, id, read)],
@@ -58,9 +59,9 @@ export default {
         return errorReport(cwd, id, text)
       }],
       repair: ['Recheck helpers and prepare history for the next provider switch', async id => {
-        const { ids, unfinished } = await read(id)
+        const { ids, unfinished, origins: owners } = await read(id)
         await pool.reset(key(id))
-        repairs.set(id, ids)
+        origins.remember(key(id), owners)
         bootstrap()
         return `Cursor: ${ids.size} tool IDs, ${unfinished} unfinished. Projection ready. ` +
           'Helpers rechecked. Run /cursor-doctor to verify. No tools replayed.'

@@ -16,6 +16,7 @@ const reasons = {
   PERMISSION: 'Access denied. Check permissions and sandbox policy.',
   NOT_FOUND: 'File or executable not found.',
   CANCELLED: 'Run stopped. Verify any pending writes.',
+  HISTORY: 'Unpaired or conflicting tool history. Check /cursor-doctor before retrying.',
   TOOL: 'Tool failed. Inspect the corresponding tool card.',
   UNKNOWN: 'Unclassified failure. Check the original error at this time.',
 }

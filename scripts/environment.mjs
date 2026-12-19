@@ -12,7 +12,8 @@ export function environment(arm, live = false, providers = {}) {
   mkdirSync(cwd)
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd })
   writeFileSync(join(cwd, 'fixture.txt'), 'ALPACA-8492\n')
-  const plugin = fileURLToPath(new URL(arm === 'native' ? '../' : './', import.meta.url))
+  const plugin = arm === 'previous' ? resolve('.bench/previous-013')
+    : fileURLToPath(new URL(arm === 'native' ? '../' : './', import.meta.url))
   const mock = fileURLToPath(new URL('./mock/', import.meta.url))
   writeFileSync(join(config, 'opencode.json'), JSON.stringify({ providers, plugins: live ? [plugin] : [mock, plugin] }))
   const env = {

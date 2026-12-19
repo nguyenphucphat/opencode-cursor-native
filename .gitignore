@@ -1,0 +1,7 @@
+.bench/
+.env*
+.cursor/
+.opencode/
+node_modules/
+*.log
+.DS_Store

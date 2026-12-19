@@ -1,0 +1,13 @@
+{
+  "name": "opencode-cursor-native",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "test:switch": "node scripts/switch.mjs && node scripts/switch.mjs --legacy",
+    "bench": "node scripts/bench.mjs"
+  }
+}

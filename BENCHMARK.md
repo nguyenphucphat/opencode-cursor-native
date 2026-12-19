@@ -37,6 +37,10 @@ The SDK fixture reported a failure after opening a tool call but before returnin
 - **Legacy session:** the original StableKernel provider attempted four sends before the CLI's 25-second test cutoff. After switching the fixture configuration to Native, the same session ID worked with both encoders and Cursor again.
 - Both `/v1/responses` and `/v1/messages` received history notes and the previous file value without executable Cursor tool blocks. These checks do not establish that every real provider will accept every recovered session.
 
+## 0.1.3 runtime regression checks
+
+On macOS arm64, `npm run test:doctor` starts isolated OpenCode processes without either helper override. It exercises the real bundled ripgrep search and glob commands and Tree-sitter Bash parser. The SDK model is a fixture: it emits a failed search followed by a successful answer. The test verifies that `/cursor-doctor` and `/cursor-errors` can find that failure after process restarts, filter by session and reference, and inspect old tool cards. It also checks that `/cursor-repair` does not send another turn. This is a local helper and command test, not a measurement of live Cursor latency or a test of sandbox enforcement.
+
 ## Reproduce offline from a development checkout
 
 The npm runtime package excludes test scripts. In a source checkout with dependencies installed, run:
@@ -44,6 +48,7 @@ The npm runtime package excludes test scripts. In a source checkout with depende
 ```sh
 npm test
 npm run check
+npm run test:doctor
 npm run test:switch
 BENCH_ROUNDS=5 npm run bench -- --report
 ```

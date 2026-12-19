@@ -18,6 +18,16 @@ function agent(agentId, options) {
       let answer = 'READY'
       if (last.includes('followed by -2')) answer = `${memory.get(id)}-2`
       if (last.includes('Repeat the value')) answer = memory.get(id) ?? 'NO_CONTEXT'
+      if (last.includes('SEARCH_ERROR_FIXTURE')) {
+        if (!process.env.CURSOR_RIPGREP_PATH || !process.env.CURSOR_TREE_SITTER_VENDOR_DIR) {
+          throw new Error('Missing helper configuration at SDK send')
+        }
+        const callId = `call_${randomUUID()}`
+        const toolCall = { type: 'grep', args: { pattern: 'PRIVATE_PATTERN' } }
+        onDelta({ update: { type: 'tool-call-started', callId, toolCall } })
+        toolCall.result = { status: 'error', error: { message: 'Ripgrep path not configured. PRIVATE_ERROR' } }
+        onDelta({ update: { type: 'tool-call-completed', callId, toolCall } })
+      }
       const fail = last.includes('INTERRUPT_FIXTURE')
       if (last.includes('Read fixture.txt') || fail) {
         const callId = `call_${randomUUID()}`

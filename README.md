@@ -17,7 +17,7 @@ Use OpenCode v2 (tested with 2.4.2) and Node.js 22.13 or later. You need a Curso
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["opencode-cursor-native@0.1.2"]
+  "plugins": ["opencode-cursor-native@0.1.3"]
 }
 ```
 
@@ -35,9 +35,33 @@ Wait for the previous turn to stop. Check files and other side effects before re
 For an older session, use `/cursor-doctor` followed by `/cursor-repair` before switching. These commands do not call a model. They use non-resuming synthetic messages, so some interfaces may show a notice in the inbox until the next turn.
 
 - `/cursor-status` shows whether the current session is `cold`, `warm`, `checkpoint` or `running`.
-- `/cursor-doctor` counts identifiable Cursor tool IDs and unfinished calls in the active context.
-- `/cursor-repair` clears the local checkpoint and rereads Cursor tool IDs to prepare the next request. It cannot recover compacted content or determine whether an interrupted write succeeded.
+- `/cursor-doctor` checks local helpers and reports session state, unfinished and failed tools, and recent project errors.
+- `/cursor-repair` clears the local checkpoint, rereads Cursor tool IDs and rechecks missing helper settings. It cannot recover compacted content or determine whether an interrupted write succeeded.
 - `/cursor-reset` releases the idle agent and removes its checkpoint, keeping OpenCode history.
+
+## Diagnose search and shell issues
+
+Starting with 0.1.3, the plugin resolves `@cursor/sdk-<platform>-<arch>` relative to the provider's SDK before agent initialization. This fixes a missing ripgrep path when OpenCode runs outside the npm plugin cache. It sets `CURSOR_RIPGREP_PATH` and `CURSOR_TREE_SITTER_VENDOR_DIR` in the server process only when unset, using the matching native package. It never edits shell profiles or sandbox policy.
+
+Run `/cursor-doctor` in OpenCode after restarting the **server**. It tests the bundled ripgrep on the package manifest (text search and file glob), parses a fixed Bash sample without executing it, and checks for an executable sandbox helper. It does not run arbitrary override binaries, verify sandbox enforcement, validate credentials or send a model request. A helper passing is not a live agent test.
+
+If search fails, check for stale environment overrides or a missing SDK optional dependency. Overrides must be absolute, trusted paths. Restart the server after correcting them. Do not point the SDK at executables inside an untrusted project.
+
+## Find an earlier failure
+
+Use these slash commands in the project where the problem happened:
+
+- `/cursor-errors` — last ten recorded errors, newest first, across sessions in this directory.
+- `/cursor-errors this` — only the current session. Combine terms, e.g. `/cursor-errors this ripgrep`.
+- `/cursor-errors sandbox`, `/cursor-errors quota` or `/cursor-errors 2026-12-19` — search by category, tool, stage or UTC date.
+- `/cursor-errors b7791bb4` — find a specific reference (example). A session hash also works.
+- `/cursor-errors history` or `/cursor-errors history grep` — inspect failed Cursor tool cards still in the current context, including sessions from before 0.1.3. This does not import them into the journal.
+
+When reporting a bug, include the matching line and `/cursor-doctor` output. For `UNKNOWN` or `TOOL`, also include the original error with any private details removed. The plugin cannot recover errors outside its own hooks or inspect another provider's internal failures.
+
+The local journal records failed tool results even when the overall turn succeeds. It stores UTC timestamps, version, random references, hashed project/session identifiers, stage, tool category and error code. It does **not** store raw errors, prompts, credentials, file paths, tool arguments or output. Commands put a summary in the OpenCode session; treat it as part of the conversation if you later share it.
+
+The journal is `$XDG_STATE_HOME/opencode-cursor-native/errors.jsonl` (default `~/.local/state/opencode-cursor-native/errors.jsonl`). It rotates at 256 KiB with one `.1` backup. Set `CURSOR_NATIVE_LOG_ERRORS=0` before starting the server to disable journal writes and searches. This does not erase existing files or change OpenCode's own history.
 
 ## Permissions and limitations
 
@@ -55,4 +79,4 @@ The plugin retains up to six idle agents per process for five minutes. Reuse req
 
 After successful turns, the plugin stores the agent ID, hashes, history length and a 24-hour expiry under `$XDG_CACHE_HOME/opencode-cursor-native` or `~/.cache/opencode-cursor-native`. These checkpoints contain no raw prompts or API keys. OpenCode and the SDK maintain their own storage. When reuse is unavailable, the plugin rebuilds a text prompt from history. System instructions are sent inline, not written into the project.
 
-Version 0.1.2 pins StableKernel 0.10.0 and Cursor SDK 1.0.38. The plugin uses version-specific internal adapters. Leave `CURSOR_NATIVE_BASE` unset for normal npm use. For development and offline checks, see [BENCHMARK.md](BENCHMARK.md).
+Version 0.1.3 pins StableKernel 0.10.0 and Cursor SDK 1.0.38. The plugin uses version-specific internal adapters. Leave `CURSOR_NATIVE_BASE` unset for normal npm use. For development and offline checks, see [BENCHMARK.md](BENCHMARK.md).

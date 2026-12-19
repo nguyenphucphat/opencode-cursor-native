@@ -5,6 +5,7 @@ export function cursorHistory(context) {
   const messages = Array.isArray(context) ? context : context.data ?? context.messages ?? []
   const ids = new Set()
   const foreign = new Set()
+  const failures = []
   let unfinished = 0
   for (const msg of messages) {
     if (msg.type !== 'assistant') continue
@@ -15,11 +16,12 @@ export function cursorHistory(context) {
       else {
         ids.add(part.id)
         if (['running', 'streaming'].includes(part.state?.status)) unfinished++
+        if (part.state?.status === 'error') failures.push(part)
       }
     }
   }
   for (const id of foreign) ids.delete(id)
-  return { ids, unfinished }
+  return { ids, unfinished, failures }
 }
 
 // Project Cursor-only actions to historical notes. Never replay one as a new

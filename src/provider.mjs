@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { providerURL, chunkURL } from './upstream.mjs'
 import { digest, sessionKey, pool } from './pool.mjs'
 import { ordered, singleSend } from './stream.mjs'
+import { recordError } from './errors.mjs'
 
 const { createCursor: baseProvider } = await import(providerURL)
 const { acquireAgent, streamAgentTurn, resolveControls } = await import(chunkURL)
@@ -24,6 +25,17 @@ function promptText(prompt, route) {
 }
 
 async function* nativeRun(options) {
+  const sessionID = options.providerOptions?.[this.provider]?.sessionID
+  const context = { cwd: this.config.cwd, sessionID, phase: 'acquire' }
+  try {
+    yield* runTurn.call(this, options, context)
+  } catch (error) {
+    recordError({ ...context, error })
+    throw error
+  }
+}
+
+async function* runTurn(options, context) {
   const start = performance.now()
   const settings = options.providerOptions?.[this.provider] ?? {}
   const { mode, modelSelection, warnings = [] } = resolveControls(this.modelId, {
@@ -39,6 +51,7 @@ async function* nativeRun(options) {
   const { prompt, abortSignal: signal } = options
   const acquire = resumeAgentId => acquireAgent({ ...config, apiKey, resumeAgentId })
   const send = async function* (agent, route) {
+    context.phase = 'run'
     const message = { text: promptText(prompt, route) }
     const prepareMs = performance.now() - start
     if (process.env.CURSOR_NATIVE_METRICS) {
@@ -49,9 +62,20 @@ async function* nativeRun(options) {
         this.warnOnce('Cannot write Cursor Native timing metrics.')
       }
     }
-    yield* streamAgentTurn(singleSend(agent), message, {
+    const events = streamAgentTurn(singleSend(agent), message, {
       mode, abortSignal: signal, idempotencyKey: randomUUID().replaceAll('-', ''),
     })
+    for await (const event of events) {
+      // A failed search can be followed by a successful answer. Observe it
+      // before the UI adapter folds or suppresses the original tool result.
+      const nested = event.type === 'subagent-event'
+      const part = nested ? event.event : event
+      if (part?.type === 'tool-result' && part.isError) {
+        recordError({ ...context, phase: nested ? 'subagent' : 'tool',
+          tool: part.name, error: part.result?.error ?? part.result })
+      }
+      yield event
+    }
   }.bind(this)
   if (!settings.sessionID || settings.ephemeral || prompt.at(-1)?.role !== 'user') {
     const handle = await acquire()
